@@ -16,6 +16,6 @@ self.addEventListener('fetch',event=>{
   if(req.method!=='GET'||new URL(req.url).origin!==location.origin)return;
   event.respondWith(caches.open(CACHE).then(async cache=>{
     const path=req.mode==='navigate'?'/index.html':req;
-    return await cache.match(path,{ignoreSearch:true})||fetch(req);
+    return await cache.match(path,{ignoreSearch:true,ignoreVary:true})||fetch(req);
   }));
 });\n`);

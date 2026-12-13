@@ -6,7 +6,8 @@
     "test": "node tests/test.mjs",
     "dev": "vite",
     "build": "vite build && node build-offline.mjs",
-    "test:mobile": "node tests/mobile.mjs"
+    "test:mobile": "node tests/mobile.mjs",
+    "test:release": "node tests/release.mjs"
   },
   "type": "module",
   "dependencies": {

@@ -19,6 +19,7 @@ Se necesita Node.js 24 o superior. Instala las dependencias con `npm ci` y ejecu
 - `npm test` comprueba 10 000 casos, todas las combinaciones de pistas y las escenas.
 - `npm run test:mobile` usa Chrome y Playwright para jugar con controles táctiles en vertical y horizontal. Fija el itinerario de pruebas en el servidor local.
 - `npm run build` genera `dist/` y la caché sin conexión. GitHub Actions publica la rama principal en GitHub Pages.
+- `npm run test:release` comprueba la versión publicada en Chrome, incluida la recarga sin conexión en dos tamaños de móvil. Para probar otro servidor usa `npm run test:release -- URL`.
 
 Todo el progreso se guarda en el dispositivo. Para escuchar al búho se necesita una voz en español disponible en el navegador. El juego incluye instrucciones escritas y señales visuales.
 
