@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0c1932">
+  <meta name="description" content="Un misterio en Villa Lluvia. Explora las calles en 3D con las gemelas y el búho detective.">
+  <title>Detectives de Villa Lluvia · RV Labs</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+</head>
+<body>
+  <div class="sky" aria-hidden="true"><div class="moon"></div></div>
+  <main>
+    <header>
+      <button id="home" aria-label="Inicio"><img src="/icon.svg" alt=""></button>
+      <div id="brand">VILLA LLUVIA</div>
+      <button id="sound" aria-label="Sonido"></button>
+      <button id="album" aria-label="Cuaderno de casos">📔</button>
+    </header>
+    <section id="intro"></section>
+    <div id="stage">
+      <canvas aria-label="Escenario en tres dimensiones. Desliza para girar y pellizca para acercar."></canvas>
+      <div id="beacon" hidden></div>
+      <div id="lens">
+        <button id="minus" aria-label="Alejar">−</button>
+        <button id="reset" aria-label="Centrar la vista">◎</button>
+        <button id="plus" aria-label="Acercar">+</button>
+      </div>
+    </div>
+    <section id="dock"><p>Encendiendo los faroles…</p></section>
+  </main>
+  <dialog id="modal"></dialog>
+  <div id="toast" role="status" hidden></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
