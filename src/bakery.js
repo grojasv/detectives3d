@@ -84,8 +84,11 @@ function wallBasis(wall) {
 // geometry shorthands
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const rbox = (w, h, d, r = 0.03) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3));
-const cyl = (rt, rb, h, s = 16, open = false) => new THREE.CylinderGeometry(rt, rb, h, s, 1, open);
-const sph = (r, ws = 14, hs = 10) => new THREE.SphereGeometry(r, ws, hs);
+// small things get fewer segments: the detail goes where the camera can see it
+const cyl = (rt, rb, h, s = 16, open = false) =>
+  new THREE.CylinderGeometry(rt, rb, h, Math.min(s, Math.max(6, Math.round(Math.max(rt, rb) * 110))), 1, open);
+const sph = (r, ws = 14, hs = 10) =>
+  new THREE.SphereGeometry(r, Math.min(ws, Math.max(5, Math.round(r * 95))), Math.min(hs, Math.max(3, Math.round(r * 62))));
 const ico = (r, d = 0) => new THREE.IcosahedronGeometry(r, d);
 const torus = (r, t, rs = 8, ts = 20, arc = Math.PI * 2) => new THREE.TorusGeometry(r, t, rs, ts, arc);
 const lathe = (pts, s = 18) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), s);
@@ -210,7 +213,7 @@ class Kit {
       }
     }
     for (const [p2, wt] of tris) { pts.push(p2); w.push(wt); }
-    this._flat(pts, w, strength, kind, color, o.M);
+    this._flat(pts, w, strength, kind, color, o.M, o.abs);
   }
 
   rect(cx, cy, w, h, strength, o = {}) {
@@ -227,8 +230,8 @@ class Kit {
     this._flat(pts, wts, strength, kind, color, o.M);
   }
 
-  _flat(pts, wts, strength, kind, color, M0) {
-    const M = M0 ? this.top.clone().multiply(M0) : this.top;
+  _flat(pts, wts, strength, kind, color, M0, abs) {
+    const M = abs ? M0 : M0 ? this.top.clone().multiply(M0) : this.top;
     const n = pts.length;
     const pos = new Float32Array(n * 3);
     const isShade = kind === 'shade';
@@ -237,6 +240,7 @@ class Kit {
     const v = V();
     for (let i = 0; i < n; i++) {
       v.set(pts[i][0], pts[i][1], 0).applyMatrix4(M);
+      v.x = Math.min(HALF, Math.max(-HALF, v.x)); v.z = Math.min(HALF, Math.max(-HALF, v.z)); v.y = Math.min(H, Math.max(0.002, v.y));
       pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z;
       const a = wts[i] * strength;
       if (isShade) { cs[i * 4] = sc.r; cs[i * 4 + 1] = sc.g; cs[i * 4 + 2] = sc.b; cs[i * 4 + 3] = a; }
@@ -257,7 +261,7 @@ class Kit {
   halo(p, r, s, color) {
     const m = new THREE.Matrix4().lookAt(CAM_DIR, V(), V(0, 1, 0));
     m.setPosition(p);
-    this.disc(0, 0, r, s, { kind: 'light', color, M: m, seg: 24 });
+    this.disc(0, 0, r, s, { kind: 'light', color, M: m, seg: 20, abs: true });
   }
 }
 
@@ -336,11 +340,11 @@ function buildRug(k) {
     [0.95, 0.022, '#a9d8c6'],
     [0.82, 0.025, P.cream],
   ];
-  for (const [r, h, c] of layers) k.add(cyl(r, r, h, 48), c, { p: [0, h / 2, cz], ao: false });
+  for (const [r, h, c] of layers) k.add(cyl(r, r, h, 40), c, { p: [0, h / 2, cz], ao: false });
   // scalloped edge + little dots
   for (let i = 0; i < 28; i++) {
     const a = (i / 28) * Math.PI * 2;
-    k.add(cyl(0.16, 0.16, 0.008, 12), P.rose, { p: [Math.cos(a) * 2.05, 0.004, cz + Math.sin(a) * 2.05], ao: false });
+    k.add(cyl(0.16, 0.16, 0.008, 10), P.rose, { p: [Math.cos(a) * 2.05, 0.004, cz + Math.sin(a) * 2.05], ao: false });
     if (i % 2 === 0) k.add(cyl(0.05, 0.05, 0.02, 8), P.butter, { p: [Math.cos(a + 0.11) * 1.77, 0.012, cz + Math.sin(a + 0.11) * 1.77], ao: false });
   }
   for (let i = 0; i < 8; i++) {
@@ -381,7 +385,9 @@ function boards(k, u0, u1, v0, v1, color, seed, window) {
 
 function buildWall(k, wall) {
   const back = wall === 'back';
-  const u0 = back ? -HALF : -HALF, u1 = back ? HALF : -IN; // left wall u runs from z=4.5 (u=-4.5) to the back
+  // left wall u runs from z=4.5 (u=-4.5) to the back. The open (cut) end stops 2 cm short so its
+  // cream end cap is the only face there (no z-fighting with the boards)
+  const u0 = back ? -HALF : -HALF + 0.02, u1 = back ? HALF - 0.02 : -IN;
   k.onWall(wall, () => {
     // backing (dark seams between the boards), with the arched hole in the back wall
     const s = new THREE.Shape();
@@ -401,16 +407,17 @@ function buildWall(k, wall) {
     k.add(box(len, 0.14, 0.08), P.honey, { p: [mid, 3.67, 0.04] });              // crown
     k.add(box(len, 0.04, 0.11), P.honeyLight, { p: [mid, 3.6, 0.055] });
     // cream cap on top, across the wall's thickness
-    k.add(rbox(len, 0.1, WT + 0.08, 0.04), P.cream, { p: [mid, H - 0.05, -WT / 2 + 0.04] });
+    k.add(rbox(len + 0.02, 0.1, WT + 0.08, 0.04), P.cream, { p: [back ? mid + 0.01 : mid - 0.01, H - 0.05, -WT / 2 + 0.04] });
     // cream cap on the cut end facing the camera
     k.add(rbox(0.12, H, WT + 0.04, 0.04), P.cream, { p: [back ? HALF - 0.06 : -HALF + 0.06, H / 2, -WT / 2 + 0.02] });
 
     // baked AO: along the floor, under the crown, in the corner
-    k.rect(mid, 0.02, len, 0.05, 0.42, { soft: 0.5, oneSided: true, M: mat(0, 0, WALL_FX) });
-    k.rect(mid, 3.57, len, 0.02, 0.22, { soft: 0.12, M: mat(0, 0, WALL_FX) });
+    // (kept inside the wall's length so nothing lands on the cut end)
+    k.rect(mid, 0.02, len - 1.0, 0.05, 0.42, { soft: 0.5, oneSided: true, M: mat(0, 0, WALL_FX) });
+    k.rect(mid, 3.57, len - 0.26, 0.02, 0.22, { soft: 0.12, M: mat(0, 0, WALL_FX) });
     k.rect(back ? -HALF + WT : HALF - WT, 1.9, 0.02, 3.7, 0.3, { soft: 0.45, M: mat(0, 0, WALL_FX) });
     // trim shadows
-    k.rect(mid, 1.205, len, 0.02, 0.25, { soft: 0.06, M: mat(0, 0, WALL_FX) });
+    k.rect(mid, 1.205, len - 0.14, 0.02, 0.25, { soft: 0.06, M: mat(0, 0, WALL_FX) });
   });
   // the floor darkens along the wall
   if (back) k.floorShadow(0, IN + 0.05, 9, 0.1, 0.38, 0.55);
@@ -471,7 +478,7 @@ function buildWindow(k) {
     const frame = archShape(u, y0 - 0.04, hw + 0.17, spring);
     frame.holes.push(archShape(u, y0, hw, spring, new THREE.Path()));
     k.add(new THREE.ExtrudeGeometry(frame, { depth: 0.32, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1, curveSegments: 22 }),
-      P.cream, { p: [0, 0, -WT + 0.005] });
+      P.cream, { p: [0, 0, -WT + 0.016] });
     // keystone
     k.add(rbox(0.2, 0.26, 0.14, 0.03), P.honey, { p: [u, spring + hw + 0.06, 0.1] });
     // mullions + fanlight
@@ -611,33 +618,33 @@ function jar(k, x, y, z, r, h, fill, lid = P.brass, seed = 1) {
 }
 
 function macaron(k, x, y, z, c, s = 1) {
-  k.add(sph(0.05 * s, 10, 6), c, { p: [x, y + 0.02 * s, z], s: [1, 0.42, 1] });
+  k.add(sph(0.05 * s, 9, 5), c, { p: [x, y + 0.02 * s, z], s: [1, 0.42, 1] });
   k.add(cyl(0.043 * s, 0.043 * s, 0.018 * s, 10), P.white, { p: [x, y + 0.04 * s, z] });
-  k.add(sph(0.05 * s, 10, 6), c, { p: [x, y + 0.058 * s, z], s: [1, 0.42, 1] });
+  k.add(sph(0.05 * s, 9, 5), c, { p: [x, y + 0.058 * s, z], s: [1, 0.42, 1] });
 }
 
 function cupcake(k, x, y, z, frost, s = 1) {
   k.add(cyl(0.06 * s, 0.045 * s, 0.07 * s, 12), (p, i) => (i % 2 ? '#f7d3dc' : P.white), { face: true, p: [x, y + 0.035 * s, z] });
-  k.add(sph(0.062 * s, 10, 6), frost, { m: 'gloss', p: [x, y + 0.08 * s, z], s: [1, 0.55, 1] });
-  k.add(sph(0.045 * s, 10, 6), frost, { m: 'gloss', p: [x, y + 0.11 * s, z], s: [1, 0.6, 1] });
-  k.add(sph(0.025 * s, 8, 6), frost, { m: 'gloss', p: [x, y + 0.135 * s, z] });
-  k.add(sph(0.02 * s, 8, 6), '#d62b45', { m: 'gloss', p: [x, y + 0.16 * s, z] });
+  k.add(sph(0.062 * s, 9, 5), frost, { m: 'gloss', p: [x, y + 0.08 * s, z], s: [1, 0.55, 1] });
+  k.add(sph(0.045 * s, 9, 5), frost, { m: 'gloss', p: [x, y + 0.11 * s, z], s: [1, 0.6, 1] });
+  k.add(sph(0.025 * s, 6, 4), frost, { m: 'gloss', p: [x, y + 0.135 * s, z] });
+  k.add(sph(0.02 * s, 6, 4), '#d62b45', { m: 'gloss', p: [x, y + 0.16 * s, z] });
 }
 
 function croissant(k, x, y, z, ry = 0, s = 1) {
   k.push(mat(x, y, z, 0, ry, 0, s));
-  k.add(torus(0.07, 0.035, 8, 12, Math.PI * 0.95), P.bread, { p: [0, 0.03, 0], r: [-Math.PI / 2, 0, 0.1], s: [1, 1, 0.75] });
-  k.add(sph(0.045, 10, 8), P.crust, { p: [0, 0.035, 0.065], s: [1.1, 0.8, 0.9] });
-  for (const a of [0.6, 1.2, 1.9, 2.5]) k.add(torus(0.035, 0.006, 4, 8), P.score, { p: [Math.cos(a) * 0.07, 0.035, Math.sin(a) * 0.07 * 0.9], r: [0, -a, 0], s: [1, 1, 0.4] });
+  k.add(torus(0.07, 0.035, 6, 10, Math.PI * 0.95), P.bread, { p: [0, 0.03, 0], r: [-Math.PI / 2, 0, 0.1], s: [1, 1, 0.75] });
+  k.add(sph(0.045, 8, 6), P.crust, { p: [0, 0.035, 0.065], s: [1.1, 0.8, 0.9] });
+  for (const a of [0.6, 1.2, 1.9, 2.5]) k.add(torus(0.035, 0.006, 3, 6), P.score, { p: [Math.cos(a) * 0.07, 0.035, Math.sin(a) * 0.07 * 0.9], r: [0, -a, 0], s: [1, 1, 0.4] });
   k.pop();
 }
 
 function donut(k, x, y, z, icing, s = 1) {
-  k.add(torus(0.055 * s, 0.03 * s, 8, 16), P.bread, { p: [x, y + 0.03 * s, z], r: [Math.PI / 2, 0, 0] });
-  k.add(torus(0.055 * s, 0.031 * s, 8, 16), icing, { m: 'gloss', p: [x, y + 0.042 * s, z], r: [Math.PI / 2, 0, 0], s: [1, 1, 0.6] });
+  k.add(torus(0.055 * s, 0.03 * s, 6, 12), P.bread, { p: [x, y + 0.03 * s, z], r: [Math.PI / 2, 0, 0] });
+  k.add(torus(0.055 * s, 0.031 * s, 6, 12), icing, { m: 'gloss', p: [x, y + 0.042 * s, z], r: [Math.PI / 2, 0, 0], s: [1, 1, 0.6] });
   const r = rng(Math.round(x * 100 + z * 10));
   const spr = [P.mint, P.butter, P.white, P.lilac];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 4; i++) {
     const a = r() * Math.PI * 2, d = 0.055 * s;
     k.add(box(0.016 * s, 0.008, 0.006 * s), spr[i % 4], { p: [x + Math.cos(a) * d, y + 0.062 * s, z + Math.sin(a) * d], r: [0, r() * 3, 0] });
   }
@@ -648,13 +655,13 @@ function tart(k, x, y, z, berry, s = 1) {
   k.add(cyl(0.06 * s, 0.06 * s, 0.01, 14), P.cream, { p: [x, y + 0.036 * s, z] });
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
-    k.add(sph(0.02 * s, 8, 6), berry, { m: 'gloss', p: [x + Math.cos(a) * 0.032 * s, y + 0.045 * s, z + Math.sin(a) * 0.032 * s] });
+    k.add(sph(0.02 * s, 6, 4), berry, { m: 'gloss', p: [x + Math.cos(a) * 0.032 * s, y + 0.045 * s, z + Math.sin(a) * 0.032 * s] });
   }
-  k.add(sph(0.021 * s, 8, 6), berry, { m: 'gloss', p: [x, y + 0.05 * s, z] });
+  k.add(sph(0.021 * s, 6, 4), berry, { m: 'gloss', p: [x, y + 0.05 * s, z] });
 }
 
 function boule(k, x, y, z, r, seed = 1) {
-  k.add(sph(r, 16, 10), (p) => lerpC(P.crust, P.bread, smooth(-r * 0.5, r * 0.6, p.y)), { p: [x, y + r * 0.62, z], s: [1, 0.68, 1] });
+  k.add(sph(r, 14, 8), (p) => lerpC(P.crust, P.bread, smooth(-r * 0.5, r * 0.6, p.y)), { p: [x, y + r * 0.62, z], s: [1, 0.68, 1] });
   const rr = rng(seed);
   const a0 = rr() * 3;
   for (let i = 0; i < 3; i++) {
@@ -664,7 +671,7 @@ function boule(k, x, y, z, r, seed = 1) {
 
 function baguette(k, x, y, z, len, r = 0.045, ry = 0, rz = 0) {
   k.push(mat(x, y, z, 0, ry, rz));
-  k.add(new THREE.CapsuleGeometry(r, len, 4, 10), (p) => lerpC(P.crust, P.bread, smooth(-r, r, p.z)), { r: [0, 0, Math.PI / 2], s: [1, 1, 0.85] });
+  k.add(new THREE.CapsuleGeometry(r, len, 3, 9), (p) => lerpC(P.crust, P.bread, smooth(-r, r, p.z)), { r: [0, 0, Math.PI / 2], s: [1, 1, 0.85] });
   for (let i = 0; i < 4; i++) {
     k.add(box(0.09, 0.01, 0.02), P.score, { p: [-len * 0.36 + i * len * 0.24, 0, r * 0.82], r: [Math.PI / 2, 0, 0.5] });
   }
@@ -714,8 +721,8 @@ function lamp(k, wall, u, arm = 0.75, drop = 0.48) {
     // warm halo on the wall behind
     k.disc(u, ly - 0.1, 1.05, 0.33, { kind: 'light', color: '#ffb257', M: mat(0, 0, WALL_FX + 0.003) });
   });
-  k.halo(bulb, 0.5, 0.42, '#ffc46a');
-  k.floorGlow(bulb.x, bulb.z, 1.35, 0.32, '#ffb45c');
+  k.halo(bulb, 0.55, 0.55, '#ffc46a');
+  k.floorGlow(bulb.x, bulb.z, 1.5, 0.5, '#ffb45c');
   return bulb;
 }
 
@@ -748,7 +755,7 @@ function bunting(k, wall, anchors, seed) {
           { p: [p.x, p.y, w - 0.005], r: [(r() - 0.5) * 0.3, 0, ang + (r() - 0.5) * 0.12] });
         // a fairy light between the flags
         const q = at(t + 0.5 / n);
-        if (i < n - 1 || s === anchors.length - 2) k.add(ico(0.026, 1), i % 3 === 0 ? '#ffd27a' : i % 3 === 1 ? '#ffe9c2' : '#ffb7c8', { m: 'glow', p: [q.x, q.y - 0.03, w + 0.01], ao: false });
+        if (i < n - 1 || s === anchors.length - 2) k.add(ico(0.028, 0), i % 3 === 0 ? '#ffd27a' : i % 3 === 1 ? '#ffe9c2' : '#ffb7c8', { m: 'glow', p: [q.x, q.y - 0.03, w + 0.01], ao: false });
       }
     }
   });
@@ -794,9 +801,9 @@ function buildOven(k) {
       const seg = Math.max(6, Math.round(ra * 22));
       const rr = rng(40 + i);
       k.add(cyl(rb, ra, yb - ya - 0.012, seg), () => tint(rr() < 0.25 ? P.brickLight : P.terracotta, rr, 0.14),
-        { face: true, p: [0, y0 + (ya + yb) / 2, cz], r: [0, (i % 2) * Math.PI / seg, 0], s: [1, 1, 0.78] });
+        { face: true, p: [0, y0 + (ya + yb) / 2, cz], r: [0, (i % 2) * Math.PI / seg, 0], s: [1, 1, 0.68] });
     }
-    k.add(sph(0.08, 10, 6), P.terracotta, { p: [0, y0 + R - 0.01, cz], s: [1, 0.5, 0.78] });
+    k.add(sph(0.08, 10, 6), P.terracotta, { p: [0, y0 + R - 0.01, cz], s: [1, 0.5, 0.68] });
     // chimney up to the cap
     k.add(cyl(0.14, 0.15, 3.72 - (y0 + R - 0.1), 14), (p) => lerpC(P.copper, '#e5935a', 0.5 + p.y * 0.2), { m: 'gloss', p: [0, (3.72 + y0 + R - 0.1) / 2, 0.24] });
     for (const yy of [1.9, 2.6, 3.3]) k.add(torus(0.152, 0.02, 5, 16), P.brass, { m: 'gloss', p: [0, yy, 0.24], r: [Math.PI / 2, 0, 0] });
@@ -821,13 +828,13 @@ function buildOven(k) {
     k.add(new THREE.ShapeGeometry(heartShape(0.035), 6), '#e0607a', { p: [0, mSpring + mhw + 0.09, fz + fd + 0.065] });
     // the fire inside
     const mouth = archShape(0, y0 + 0.02, mhw, mSpring);
-    k.add(new THREE.ShapeGeometry(mouth, 16), (p) => lerpC('#ffe08a', '#d8431f', smooth(y0 + 0.05, mSpring + mhw, p.y)), { m: 'glow', p: [0, 0, fz + 0.02], ao: false });
+    k.add(new THREE.ShapeGeometry(mouth, 16), (p) => lerpC('#ffe08a', '#d8431f', smooth(y0 + 0.05, mSpring + mhw, p.y)), { m: 'glow', p: [0, 0, fz + 0.235], ao: false });
     k.add(box(0.6, 0.03, fd), '#4a2514', { p: [0, y0 + 0.035, fz + fd / 2] });
     for (const [fx, fh, fc] of [[-0.12, 0.2, '#ff9a3c'], [0.1, 0.24, '#ffb347'], [0, 0.3, '#ffd773'], [0.2, 0.14, '#ff8a3a'], [-0.22, 0.13, '#ffb347']]) {
-      k.add(new THREE.ConeGeometry(0.06, fh, 8), fc, { m: 'glow', p: [fx, y0 + 0.08 + fh / 2, fz + 0.15], ao: false });
+      k.add(new THREE.ConeGeometry(0.06, fh, 8), fc, { m: 'glow', p: [fx, y0 + 0.08 + fh / 2, fz + 0.31], ao: false });
     }
-    k.add(cyl(0.035, 0.035, 0.42, 8), '#3d2214', { p: [0, y0 + 0.07, fz + 0.18], r: [0, 0.3, Math.PI / 2] });
-    k.add(cyl(0.03, 0.03, 0.38, 8), '#55301c', { p: [0.02, y0 + 0.07, fz + 0.24], r: [0, -0.35, Math.PI / 2] });
+    k.add(cyl(0.035, 0.035, 0.42, 8), '#3d2214', { p: [0, y0 + 0.07, fz + 0.33], r: [0, 0.3, Math.PI / 2] });
+    k.add(cyl(0.03, 0.03, 0.38, 8), '#55301c', { p: [0.02, y0 + 0.07, fz + 0.37], r: [0, -0.35, Math.PI / 2] });
 
     spot = k.wp(0, mSpring - 0.06, fz + fd + 0.05);
 
@@ -962,7 +969,7 @@ function buildCounterAndCake(k) {
     k.add(cyl(0.42, 0.4, 0.03, 28), P.white, { m: 'gloss', p: [kx, topY + 0.18, kz] });
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
-      k.add(sph(0.03, 6, 4), P.white, { m: 'gloss', p: [kx + Math.cos(a) * 0.42, topY + 0.18, kz + Math.sin(a) * 0.42] });
+      k.add(sph(0.03, 5, 3), P.white, { m: 'gloss', p: [kx + Math.cos(a) * 0.42, topY + 0.18, kz + Math.sin(a) * 0.42] });
     }
     const tiers = [[0.34, 0.22, P.pink], [0.25, 0.19, '#fde9d4'], [0.165, 0.16, P.pink]];
     let ty = topY + 0.195;
@@ -976,13 +983,13 @@ function buildCounterAndCake(k) {
       for (let i = 0; i < nd; i++) {
         const a = (i / nd) * Math.PI * 2 + ti;
         const L = 0.02 + r() * 0.06;
-        k.add(new THREE.CapsuleGeometry(0.018, L, 2, 6), icing, { m: 'gloss', p: [kx + Math.cos(a) * (tr + 0.004), ty + th - 0.03 - L / 2, kz + Math.sin(a) * (tr + 0.004)] });
+        k.add(new THREE.CapsuleGeometry(0.018, L, 2, 5), icing, { m: 'gloss', p: [kx + Math.cos(a) * (tr + 0.004), ty + th - 0.03 - L / 2, kz + Math.sin(a) * (tr + 0.004)] });
       }
       // piping at the base
       const np = Math.round(tr * 50);
       for (let i = 0; i < np; i++) {
         const a = (i / np) * Math.PI * 2;
-        k.add(sph(0.026, 6, 5), ti === 1 ? P.rose : P.cream, { m: 'gloss', p: [kx + Math.cos(a) * tr, ty + 0.012, kz + Math.sin(a) * tr], s: [1, 0.8, 1] });
+        k.add(sph(0.026, 5, 4), ti === 1 ? P.rose : P.cream, { m: 'gloss', p: [kx + Math.cos(a) * tr, ty + 0.012, kz + Math.sin(a) * tr], s: [1, 0.8, 1] });
       }
       ty += th;
     });
@@ -1200,7 +1207,8 @@ function buildLeftCounter(k) {
 function buildFlourSack(k) {
   const x = -3.4, z = 3.05;
   let spot;
-  k.at(x, 0, z, 0.25, () => {
+  k.push(mat(x, 0, z, 0, 0.25, 0, 1.22));
+  {
     const prof = [[0.001, 0], [0.3, 0.005], [0.37, 0.06], [0.4, 0.2], [0.38, 0.36], [0.31, 0.5], [0.2, 0.6], [0.15, 0.64], [0.17, 0.68], [0.25, 0.74], [0.27, 0.77], [0.24, 0.78], [0.001, 0.7]];
     k.add(lathe(prof, 20), (p) => {
       const y = p.y;
@@ -1221,7 +1229,8 @@ function buildFlourSack(k) {
     k.add(box(0.008, 0.16, 0.004), '#b2862e', { p: [0, -0.02, 0.37] });
     k.pop();
     spot = k.wp(0, 0.42, 0);
-  });
+  }
+  k.pop();
   // spill: soft flour drifts and a tipped scoop
   const r = rng(23);
   const drifts = [[-2.95, 3.3, 0.28], [-2.72, 3.05, 0.17], [-3.05, 3.6, 0.15], [-2.6, 3.42, 0.1]];
@@ -1236,7 +1245,7 @@ function buildFlourSack(k) {
     k.add(cyl(0.065, 0.065, 0.01, 12), '#b7bec4', { m: 'gloss', p: [-0.08, 0.01, 0], r: [0, 0, Math.PI / 2 - 0.15] });
     k.add(cyl(0.016, 0.016, 0.16, 6), P.honeyLight, { p: [-0.16, 0.02, 0], r: [0, 0, Math.PI / 2 - 0.1] });
   });
-  k.floorBlob(x, z, 0.38, 0.62, { soft: 0.3, sy: 0.9 });
+  k.floorBlob(x, z, 0.46, 0.65, { soft: 0.34, sy: 0.9 });
   k.floorBlob(-2.75, 3.32, 0.12, 0.35, { soft: 0.08 });
   return spot;
 }
@@ -1291,7 +1300,7 @@ function buildBreadBasket(k) {
 
 function buildExtras(k) {
   // a chalk A-frame sign on the right
-  k.at(3.85, 0, -1.45, -0.9, () => {
+  k.at(3.85, 0, -1.45, 0.62, () => {
     for (const s of [-1, 1]) {
       k.push(mat(0, 0, s * 0.11, s * 0.18, 0, 0));
       k.add(rbox(0.5, 0.7, 0.035, 0.015), P.honey, { p: [0, 0.35, 0] });
